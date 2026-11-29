@@ -1,0 +1,600 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zain's stuff</title>
+  <!-- integrity: the browser refuses the file if it has been changed. Update the hash with the version. -->
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.11/dist/index.global.js" crossorigin="anonymous"
+          integrity="sha384-XXN6/S6yXj8EpXnBTw3JGR9ZM+hixGxFCLYn0FHtg9cWh0ziKmAgTPEhecbCDOmj"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.9/dist/chart.umd.js" crossorigin="anonymous"
+          integrity="sha384-4W8gMhOYqk0FPg9sAMkb3g/P2fXtzbUyDUUgMlA1EEig8z/U/13EYUjErc1H382b"></script>
+  <style>
+    /* Every colour lives here. The page is dark only.
+       --c1, --c3, --c4 are for charts with several series, --s1 to --s4 for sleep stages. */
+    :root {
+      color-scheme: dark;
+      --page: #000000; --surface: #1C1C1E; --hover: #242426; --track: #2C2C2E; --thumb: #3A3A3C;
+      --line: #38383A; --gridline: #2C2C2E; --empty: #2C2C2E; --ink: #FFFFFF; --ink-2: #8E8E93; --primary: #0A84FF;
+      --red: #E5383B; --amber: #FFA500;  /* numbers that need a look */
+      --c1: #0A84FF; --c3: #30D158; --c4: #48484A;
+      --s1: #5E5CE6; --s2: #64D2FF; --s3: #0A84FF; --s4: #FF9F0A;
+    }
+    [hidden] { display: none !important; }
+    body { background: var(--page); color: var(--ink); -webkit-font-smoothing: antialiased;
+           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+    .metric, table { font-variant-numeric: tabular-nums; }
+    .metric { font-weight: 600; letter-spacing: -0.02em; }
+    .hero .metric { font-size: 56px; line-height: 1.1; }
+    h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
+    .section-title { font-size: 20px; }
+    .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px; min-width: 0; }
+    .tile { border-radius: 12px; padding: 12px; min-width: 0; }  /* half of the top card */
+    .clickable { cursor: pointer; transition: background-color .15s; }
+    .clickable:hover { background: var(--hover); }
+    .muted { color: var(--ink-2); }
+    .link { color: var(--primary); }
+    :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+    /* One top bar: title, view switcher, then period. It wraps on small screens. */
+    .topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding: 14px 0; }
+    .brand { display: flex; align-items: center; gap: 8px; margin-right: auto; white-space: nowrap; }
+    .tools { display: flex; align-items: center; gap: 8px; justify-self: end; }
+    @media (min-width: 1024px) { .topbar { display: grid; grid-template-columns: 1fr auto 1fr; } }
+
+    /* Apple segmented control: a track with a raised thumb */
+    .segmented { display: inline-flex; background: var(--track); border-radius: 999px; padding: 2px; }
+    .segmented button { padding: 5px 16px; border-radius: 999px; font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+    .segmented button[aria-pressed="true"] { background: var(--thumb); box-shadow: 0 1px 3px rgb(0 0 0 / .2); }
+    .segmented.small button { padding: 4px 9px; font-size: 12px; }
+
+    .chip { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 5px 14px;
+            background: var(--track); font-size: 13px; font-weight: 500; cursor: pointer; }
+    /* Numbers that need a look are tinted: red is worse than orange */
+    .flag-red { color: var(--red); }
+    .flag-amber { color: var(--amber); }
+
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+    th { font-weight: 500; color: var(--ink-2); }
+    /* Numbers table: headings and dates stay put while you scroll */
+    .raw { max-height: 70vh; overflow: auto; }
+    .raw table { font-size: 12px; }
+    .raw th, .raw td { white-space: nowrap; padding: 5px 6px; }
+    .raw thead th { position: sticky; top: 0; background: var(--surface); z-index: 1; }
+    .raw tbody th, .raw thead th:first-child { position: sticky; left: 0; background: var(--surface); }
+    .raw thead th:first-child { z-index: 2; }
+
+    details summary { cursor: pointer; color: var(--primary); font-size: 13px; margin-top: 8px; }
+    #integrations summary { list-style: none; margin: 0; color: var(--ink-2); }
+    #integrations summary::-webkit-details-marker { display: none; }
+    /* Year graph: one column per week, Monday at the top */
+    .year { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 12px); grid-auto-columns: 12px; gap: 3px; width: max-content; cursor: crosshair; }
+    .year div { border-radius: 3px; }
+    .months { display: grid; grid-auto-flow: column; grid-auto-columns: 12px; gap: 3px; width: max-content; height: 18px; font-size: 11px; color: var(--ink-2); white-space: nowrap; }
+  </style>
+</head>
+<body class="text-sm">
+  <div class="max-w-6xl mx-auto px-4 pb-8">
+    <header class="topbar">
+      <div class="brand">
+        <a href="#graphs" class="text-xl font-semibold">Zain's stuff</a>
+      </div>
+      <div id="modes" class="segmented" role="group" aria-label="How to show the data"></div>
+      <div class="tools">
+        <div id="range" class="segmented small" role="group" aria-label="Time period"></div>
+      </div>
+    </header>
+
+    <div id="titlerow" class="flex items-center gap-3 my-4" hidden>
+      <button id="back" type="button" class="chip">← Back</button>
+      <h1 id="title" class="text-2xl" tabindex="-1"></h1>
+    </div>
+
+    <main id="view"></main>
+
+    <footer class="mt-12 flex justify-center">
+      <details id="integrations" class="w-full max-w-md text-center"></details>
+    </footer>
+  </div>
+
+<script>
+// Anything from the APIs (song names, commit messages...) must go through esc() before it's put in the page.
+const esc = text => String(text ?? "").replace(/[&<>"']/g, c =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ---------- formatting ----------
+const number = v => Math.round(v).toLocaleString();
+const decimal = v => (Math.round(v * 10) / 10).toLocaleString();
+const percent = v => Math.round(v) + "%";
+const minutes = v => {
+  const total = Math.round(v), h = Math.floor(total / 60), m = total % 60;
+  return h === 0 ? `${m}m` : m === 0 ? `${h}h` : `${h}h ${m}m`;
+};
+const hours = v => minutes(v * 60);
+const color = name => getComputedStyle(document.documentElement).getPropertyValue("--" + name).trim();
+
+// ---------- what's on the dashboard ----------
+// The main metrics. "detail" is the breakdown that opens when you click one.
+const METRICS = {
+  recovery:       { name: "Recovery",       format: percent, chart: "line", detail: bodyDetail },
+  sleep_hours:    { name: "Sleep",          format: hours,   chart: "bar",  detail: bodyDetail },
+  steps:          { name: "Steps",          format: number,  chart: "bar",  detail: stepsDetail },
+  screen_minutes: { name: "Screen time",    format: minutes, chart: "bar",  detail: screenDetail },
+  tracks:         { name: "Songs played",  format: number,  chart: "bar",  detail: musicDetail },
+  commits:        { name: "GitHub commits", format: number,  chart: "bar",  detail: codeDetail },
+  claude_minutes: { name: "Claude Code",    format: minutes, chart: "bar",  detail: codeDetail },
+  gaming_minutes: { name: "Steam games",         format: minutes, chart: "bar",  detail: gamingDetail },
+};
+// Columns for the Numbers table: [series, heading, format, metric it opens]
+const COLUMNS = [
+  ["recovery", "Recovery", percent, "recovery"], ["sleep_hours", "Sleep", hours, "sleep_hours"],
+  ["sleep_performance", "Sleep perf.", percent, "sleep_hours"], ["resting_hr", "Resting HR", decimal, "recovery"],
+  ["hrv", "HRV", decimal, "recovery"], ["strain", "Strain", decimal, "recovery"], ["steps", "Steps", number, "steps"],
+  ["screen_minutes", "Screen", minutes, "screen_minutes"], ["social_minutes", "Social", minutes, "screen_minutes"],
+  ["tracks", "Tracks", number, "tracks"], ["commits", "Commits", number, "commits"],
+  ["claude_minutes", "Claude time", minutes, "claude_minutes"], ["claude_sessions", "Sessions", number, "claude_minutes"],
+  ["gaming_minutes", "Gaming", minutes, "gaming_minutes"],
+];
+// For these, a day with no rows means zero. For the rest it means "unknown".
+const COUNTS = ["tracks", "commits", "claude_prompts", "claude_sessions", "claude_minutes", "claude_files", "claude_commits"];
+
+// ---------- dates ----------
+const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+const nice = day => new Date(day + "T00:00:00Z").toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" });
+
+function dayList(data) {
+  let first = data.start;
+  if (period === "3650") {  // "All time": begin at the first day we have anything
+    const all = Object.values(data.series).flatMap(Object.keys).sort();
+    first = all[0] ?? data.today;
+  }
+  const days = [];
+  for (let d = first; d <= data.today; d = addDays(d, 1)) days.push(d);
+  return days;
+}
+
+function values(series, key, days) {
+  const found = series[key] ?? {};
+  const zero = COUNTS.includes(key) && Object.keys(found).length > 0;
+  return days.map(day => found[day] ?? (zero ? 0 : null));
+}
+
+// Today's number, or the most recent one from the last 14 days.
+function latest(summary, key) {
+  const days = Array.from({ length: 14 }, (_, i) => addDays(summary.today, i - 13));
+  const points = values(summary.series, key, days);
+  const index = points.findLastIndex(v => v !== null);
+  if (index < 0) return null;
+  const when = index === 13 ? "today" : index === 12 ? "yesterday" : nice(days[index]);
+  return { value: points[index], when };
+}
+
+// ---------- building blocks ----------
+const $view = document.getElementById("view");
+const $range = document.getElementById("range");
+const PERIODS = [["7", "7d"], ["30", "30d"], ["90", "90d"], ["365", "1y"], ["3650", "All"]];
+let period = "30";  // days
+let charts = [];
+
+async function get(url) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`${url} returned ${response.status}`);
+  return response.json();
+}
+
+const getHistory = () => get(`/api/history?days=${period}`);
+
+function element(parent, tag, className = "", html = "") {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.innerHTML = html;
+  parent.append(node);
+  return node;
+}
+
+const panel = (parent, title, html = "") =>
+  element(parent, "section", "panel", `<h2 class="font-medium mb-3">${esc(title)}</h2>${html}`);
+const grid = parent => element(parent, "div", "grid gap-4 md:grid-cols-2");
+const empty = '<p class="muted">Nothing here yet. Check the sources at the bottom of the page.</p>';
+
+// Which colour a number is tinted, if any. The wording is only read out by screen readers.
+const tone = callout => ({ critical: "red", warn: "amber" })[callout?.tone];
+const graphColor = callout => tone(callout) ?? "c1";
+let flags = {};  // the current callouts, so breakdown charts can be tinted too
+// Name and latest value for one metric. Used by the cards and the detail pages.
+function headline(summary, key) {
+  const { format } = METRICS[key];
+  const now = latest(summary, key);
+  // Only say when the number is from if it isn't today.
+  const about = now && now.when !== "today" ? [now.when] : [];
+  if (key === "sleep_hours") {
+    const performance = latest(summary, "sleep_performance");
+    if (performance) about.push(`${percent(performance.value)} performance`);
+  }
+  return `
+    <p class="flex flex-wrap items-baseline gap-x-2">
+      <span class="metric text-3xl flag-${tone(summary.callouts[key])}">${now ? format(now.value) : "No data"}</span>
+      <span class="muted whitespace-nowrap">${about.join(", ")}</span></p>
+    <span class="sr-only">${esc(summary.callouts[key]?.text)}</span>`;
+}
+
+function table(headings, rows) {
+  if (!rows.length) return empty;
+  return `<div class="overflow-x-auto"><table><thead><tr>${headings.map(h => `<th>${esc(h)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// A "top 10" list with a bar behind each row.
+function ranking(parent, title, items, format) {
+  const max = Math.max(...items.map(i => i.value), 1);
+  const html = items.map(i => `
+    <li class="mb-2">
+      <div class="flex justify-between gap-3"><span class="truncate">${esc(i.name)}</span><span class="muted shrink-0">${esc(format(i.value))}</span></div>
+      <div class="h-1.5 rounded-full" style="width:${100 * i.value / max}%;background:var(--c1)"></div>
+    </li>`).join("");
+  panel(parent, title, items.length ? `<ol>${html}</ol>` : empty);
+}
+
+// Draw one chart. sets: [{ label, color, data: [one value per day] }]
+// compact is for the dashboard cards: no numbers up the side.
+function draw(canvas, days, sets, { type = "bar", format = number, stacked = false, compact = false } = {}) {
+  // Time axes should step in whole hours (or half hours), not 1h 40m.
+  const unit = format === minutes ? 60 : format === hours ? 1 : null;
+  const highest = Math.max(...days.map((_, i) => stacked ? sets.reduce((sum, s) => sum + (s.data[i] ?? 0), 0)
+                                                          : Math.max(...sets.map(s => s.data[i] ?? 0))));
+  const stepSize = unit ? (highest > 2 * unit ? Math.ceil(highest / unit / 4) * unit : unit / 2) : undefined;
+
+  charts.push(new Chart(canvas, {
+    type,
+    data: {
+      labels: days.map(nice),
+      datasets: sets.map((s, i) => ({
+        label: s.label, data: s.data, backgroundColor: color(s.color),
+        borderColor: type === "line" ? color(s.color) : color("surface"),
+        borderWidth: type === "line" ? 2.5 : { top: stacked && i > 0 ? 1 : 0 },
+        // Fully rounded bars, except in stacks where only the top piece is rounded.
+        borderRadius: !stacked ? 99 : i === sets.length - 1 ? { topLeft: 4, topRight: 4 } : 0,
+        borderSkipped: stacked ? "bottom" : false,
+        maxBarThickness: compact ? 8 : 14,
+        cubicInterpolationMode: "monotone", borderCapStyle: "round",  // smooth lines
+        pointRadius: days.length === 1 ? 3 : 0, pointHoverRadius: 4,
+      })),
+    },
+    options: {
+      maintainAspectRatio: false, animation: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: sets.length > 1, labels: { usePointStyle: true, boxWidth: 8, boxHeight: 8 } },
+        tooltip: { callbacks: { label: c => `${c.dataset.label}: ${format(c.raw)}` } },
+      },
+      scales: {
+        x: { stacked, grid: { display: false }, border: { display: false }, ticks: { maxTicksLimit: 4, maxRotation: 0 } },
+        y: { stacked, beginAtZero: type === "bar", grid: { color: color("gridline") }, border: { display: false },
+             ticks: { display: !compact, stepSize, maxTicksLimit: 4, callback: v => format(v) } },
+      },
+    },
+  }));
+}
+
+// A titled chart with its numbers available as a table.
+function chartPanel(parent, title, days, sets, options = {}) {
+  if (!sets.some(s => s.data.some(v => v !== null))) return panel(parent, title, empty);
+  const format = options.format ?? number;
+  const rows = days.map((day, i) => [nice(day), ...sets.map(s => s.data[i] === null ? "" : format(s.data[i]))])
+                   .filter(row => row.slice(1).some(Boolean)).reverse();
+  const section = panel(parent, title, `
+    <div class="relative h-52"><canvas role="img" aria-label="${esc(title)}. Values are in the table below."></canvas></div>
+    <details><summary>Show as table</summary><div class="max-h-64 overflow-auto">${table(["Day", ...sets.map(s => s.label)], rows)}</div></details>`);
+  draw(section.querySelector("canvas"), days, sets, options);
+}
+
+// Chart for a series that comes straight from /api/history.
+function simple(parent, data, title, key, options) {
+  const days = dayList(data);
+  chartPanel(parent, title, days, [{ label: title, color: graphColor(flags[key]), data: values(data.series, key, days) }], options);
+}
+
+// A card for one metric: clicking anywhere on it (except the extras) opens its breakdown.
+// The body sits at the bottom, so charts line up across a row.
+function card(parent, key, summary, body, classes = "panel") {
+  const node = element(parent, "article", `${classes} clickable flex flex-col`, `
+    <h3 class="mb-1"><a href="#metric/${key}">${METRICS[key].name}</a></h3>
+    ${headline(summary, key)}
+    <div class="mt-auto pt-3">${body}</div>`);
+  node.addEventListener("click", event => {
+    if (!event.target.closest("a, summary, .year")) location.hash = `metric/${key}`;
+  });
+  return node;
+}
+
+// ---------- the three ways of looking ----------
+// A card with a small trend chart, for the Graphs page.
+function chartCard(parent, key, summary, data, height, classes) {
+  const metric = METRICS[key], days = dayList(data);
+  const points = values(data.series, key, days);
+  const known = points.some(v => v !== null);
+  const node = card(parent, key, summary, known
+    ? `<div class="relative ${height}"><canvas role="img" aria-label="${metric.name} trend. Exact figures are under Numbers."></canvas></div>`
+    : empty, classes);
+  if (known) {
+    draw(node.querySelector("canvas"), days, [{ label: metric.name, color: graphColor(summary.callouts[key]), data: points }],
+         { type: metric.chart, format: metric.format, compact: true });
+  }
+}
+
+// Laid out by importance: recovery and sleep first and biggest, then everything else.
+async function graphsView(box) {
+  const [summary, data] = await Promise.all([get("/api/summary"), getHistory()]);
+  if (!box.isConnected) return;  // you've already moved on
+  const add = (parent, key, height, classes = "panel") => chartCard(parent, key, summary, data, height, classes);
+
+  const hero = element(box, "section", "panel hero");
+  const pair = element(hero, "div", "grid gap-2 md:grid-cols-2");
+  add(pair, "recovery", "h-44", "tile");
+  add(pair, "sleep_hours", "h-44", "tile");
+
+  element(box, "h2", "section-title mt-8 mb-3 px-1", "Activity");
+  const three = element(box, "div", "grid gap-3 md:grid-cols-3");
+  for (const key of ["steps", "screen_minutes", "tracks"]) add(three, key, "h-28");
+  const two = element(box, "div", "grid gap-3 md:grid-cols-2 mt-3");
+  for (const key of ["commits", "claude_minutes"]) add(two, key, "h-36");
+  add(box, "gaming_minutes", "h-20", "panel mt-3");
+}
+
+async function gridView(box) {
+  const [summary, data] = await Promise.all([get("/api/summary"), get("/api/history?days=371")]);
+  if (!box.isConnected) return;
+  // Start on the Monday 52 weeks ago so the rows line up with weekdays.
+  const weekday = (new Date(data.today + "T00:00:00Z").getUTCDay() + 6) % 7;
+  const days = [];
+  for (let d = addDays(data.today, -weekday - 52 * 7); d <= data.today; d = addDays(d, 1)) days.push(d);
+
+  const months = days.filter((_, i) => i % 7 === 0).map((monday, i) => {
+    const month = new Date(monday + "T00:00:00Z").toLocaleDateString(undefined, { month: "short", timeZone: "UTC" });
+    return `<span>${i > 0 && monday.slice(5, 7) !== addDays(monday, -7).slice(5, 7) ? month : ""}</span>`;
+  }).join("");
+
+  const list = element(box, "div", "grid gap-4");
+  for (const [key, metric] of Object.entries(METRICS)) {
+    const points = values(data.series, key, days);
+    // Four shades, split so each holds about a quarter of the active days.
+    const active = points.filter(v => v > 0).sort((a, b) => a - b);
+    const cuts = [0.25, 0.5, 0.75].map(q => active[Math.floor(q * active.length)]);
+    const flagColor = tone(summary.callouts[key]) ? graphColor(summary.callouts[key]) : "primary";
+    const cells = points.map((v, i) => {
+      const level = v > 0 ? cuts.filter(c => v > c).length : -1;
+      const shade = level < 0 ? "var(--empty)" : `color-mix(in srgb, var(--${flagColor}) ${[30, 52, 76, 100][level]}%, var(--empty))`;
+      return `<div style="background:${shade}" title="${nice(days[i])}: ${v === null ? "no data" : metric.format(v)}"></div>`;
+    }).join("");
+
+    const node = card(list, key, summary, `
+      <div class="overflow-x-auto pb-1" data-scroll><div class="months" aria-hidden="true">${months}</div>
+        <div class="year" role="img" aria-label="${metric.name}: ${active.length} active days in the last year">${cells}</div></div>
+      <p class="muted mt-2 invisible" data-readout>&nbsp;</p>`);
+    const readout = node.querySelector("[data-readout]");
+    const showValue = event => {
+      if (!event.target.title) return;
+      readout.textContent = `${event.target.title} (${active.length} active days, darker means more)`;
+      readout.classList.remove("invisible");
+    };
+    node.querySelector(".year").addEventListener("click", showValue);
+    node.querySelector(".year").addEventListener("mouseover", showValue);
+    node.querySelector(".year").addEventListener("mouseleave", () => readout.classList.add("invisible"));
+    const scroller = node.querySelector("[data-scroll]");
+    scroller.scrollLeft = scroller.scrollWidth;  // start at the newest week on narrow screens
+  }
+}
+
+async function rawView(box) {
+  const [summary, data] = await Promise.all([get("/api/summary"), getHistory()]);
+  if (!box.isConnected) return;
+  const days = dayList(data);
+  const columns = COLUMNS.map(([key, , format]) => values(data.series, key, days).map(v => v === null ? "–" : format(v)));
+  const rows = days.map((day, i) => ({ day, cells: columns.map(column => column[i]) }))
+                   .filter(row => row.cells.some(cell => cell !== "–")).reverse();
+
+  // Only the latest figure of a flagged series is tinted.
+  const cell = (day, value, [key]) => {
+    const callout = summary.callouts[key];
+    const flagged = callout && day === Object.keys(summary.series[key]).sort().at(-1);
+    return flagged ? `<td class="flag-${tone(callout)}">${value}<span class="sr-only"> ${esc(callout.text)}</span></td>` : `<td>${value}</td>`;
+  };
+
+  if (!rows.length) return element(box, "section", "panel", empty);
+  element(box, "section", "panel", `
+    <div class="raw" tabindex="0" aria-label="Daily numbers"><table>
+      <thead><tr><th>Day</th>${COLUMNS.map(([, name, , metric]) => `<th><a href="#metric/${metric}" class="link">${name}</a></th>`).join("")}</tr></thead>
+      <tbody>${rows.map(row => `<tr><th scope="row">${nice(row.day)}</th>${row.cells.map((value, i) => cell(row.day, value, COLUMNS[i])).join("")}</tr>`).join("")}</tbody>
+    </table></div>
+    <p class="muted mt-2">${rows.length} days. A dash means nothing was recorded.</p>`);
+}
+
+// ---------- breakdowns ----------
+// Each gets an empty box to fill. They check the box is still on screen after loading.
+async function bodyDetail(box) {
+  const [data, extra] = await Promise.all([getHistory(), get(`/api/whoop?days=${period}`)]);
+  if (!box.isConnected) return;
+  const days = dayList(data), cards = grid(box), v = key => values(data.series, key, days);
+
+  simple(cards, data, "Recovery", "recovery", { type: "line", format: percent });
+  chartPanel(cards, "Sleep stages", days, [
+    { label: "Deep", color: "s1", data: v("deep_hours") }, { label: "REM", color: "s2", data: v("rem_hours") },
+    { label: "Light", color: "s3", data: v("light_hours") }, { label: "Awake", color: "s4", data: v("awake_hours") },
+  ], { stacked: true, format: hours });
+  simple(cards, data, "Heart rate variability (ms)", "hrv", { type: "line", format: decimal });
+  simple(cards, data, "Resting heart rate (bpm)", "resting_hr", { type: "line", format: decimal });
+  simple(cards, data, "Strain", "strain", { format: decimal });
+  chartPanel(cards, "Sleep quality", days, [
+    { label: "Performance", color: "c1", data: v("sleep_performance") },
+    { label: "Efficiency", color: "c3", data: v("sleep_efficiency") },
+    { label: "Consistency", color: "ink-2", data: v("sleep_consistency") },
+  ], { type: "line", format: percent });
+  simple(cards, data, "Total sleep", "sleep_hours", { format: hours });
+  simple(cards, data, "Respiratory rate (breaths per minute)", "respiratory_rate", { type: "line", format: decimal });
+  workoutList(cards, extra);
+}
+
+function workoutList(parent, extra) {
+  panel(parent, "Recent workouts", table(["Day", "Sport", "Time", "Strain", "Calories"], extra.workouts.map(w =>
+    [nice(w.day), w.sport, minutes(w.minutes), w.strain ?? "", w.calories ?? ""])));
+}
+
+async function stepsDetail(box) {
+  const [data, extra] = await Promise.all([getHistory(), get(`/api/whoop?days=${period}`)]);
+  if (!box.isConnected) return;
+  const cards = grid(box);
+  simple(cards, data, "Steps (wake to wake)", "steps");
+  simple(cards, data, "Strain", "strain", { format: decimal });
+  simple(cards, data, "Calories burned", "calories");
+  workoutList(cards, extra);
+}
+
+async function screenDetail(box) {
+  const [data, screen] = await Promise.all([getHistory(), get(`/api/screen-time?days=${period}`)]);
+  if (!box.isConnected) return;
+  const days = dayList(data), cards = grid(box);
+  const total = values(data.series, "screen_minutes", days), social = values(data.series, "social_minutes", days);
+
+  chartPanel(cards, "Daily screen time", days, [
+    { label: "Social media", color: "c1", data: social },
+    { label: "Everything else", color: "c4", data: total.map((t, i) => t === null ? null : Math.max(0, t - (social[i] ?? 0))) },
+  ], { stacked: true, format: minutes });
+  ranking(cards, "Most-used apps", screen.top_apps, minutes);
+  chartPanel(cards, "Top three apps over time", days, Object.entries(screen.over_time).map(([app, byDay], i) =>
+    ({ label: app, color: ["c1", "c3", "ink-2"][i], data: days.map(d => byDay[d] ?? null) })), { type: "line", format: minutes });
+}
+
+async function gamingDetail(box) {
+  const [data, steam] = await Promise.all([getHistory(), get(`/api/steam?days=${period}`)]);
+  if (!box.isConnected) return;
+  const cards = grid(box);
+  simple(cards, data, "Daily play time", "gaming_minutes", { format: minutes });
+  ranking(cards, "Most-played games", steam.top_games, minutes);
+}
+
+async function musicDetail(box) {
+  const [data, music] = await Promise.all([getHistory(), get(`/api/music?days=${period}`)]);
+  if (!box.isConnected) return;
+  const cards = grid(box);
+  simple(cards, data, "Tracks per day", "tracks");
+  ranking(cards, "Top artists", music.top_artists, number);
+  ranking(cards, "Top tracks", music.top_tracks, number);
+  ranking(cards, "Top albums", music.top_albums, number);
+  panel(cards, `Recently played (${number(music.total_all_time)} tracks in total)`, table(["When", "Track", "Artist"],
+    music.recent.map(t => [new Date(t.started_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }), t.title, t.artist])));
+}
+
+async function codeDetail(box) {
+  const query = `?days=${period}`;
+  const [data, gh, claude] = await Promise.all([getHistory(), get(`/api/github${query}`), get(`/api/claude-code${query}`)]);
+  if (!box.isConnected) return;
+  const cards = grid(box);
+
+  simple(cards, data, "Commits per day", "commits");
+  ranking(cards, `Commits by repository (${number(gh.total_all_time)} in total)`, gh.repos, number);
+  simple(cards, data, "Claude Code time (estimate)", "claude_minutes", { format: minutes });
+  simple(cards, data, `Claude Code sessions per day (${number(claude.total_sessions)} in period)`, "claude_sessions");
+  simple(cards, data, "Files edited by Claude Code", "claude_files");
+  simple(cards, data, "git commit commands run by Claude Code", "claude_commits");
+  panel(cards, "Claude Code projects", table(["Project", "Sessions", "Prompts"],
+    claude.projects.map(p => [p.name, number(p.sessions), number(p.prompts ?? 0)])));
+  panel(cards, "Recent commits", table(["Day", "Message", "Repository"], gh.recent.map(c => [nice(c.day), c.title, c.repo])));
+}
+
+async function metricView(box, key) {
+  const summary = await get("/api/summary");
+  if (!box.isConnected) return;
+  flags = summary.callouts;
+  element(box, "div", "mb-4", headline(summary, key));
+  await METRICS[key].detail(element(box, "div"));
+}
+
+// ---------- footer: status of the data sources ----------
+// status is "Works", "Update" or "Not connected" (worked out in app.py).
+async function footer() {
+  const list = await get("/api/integrations");
+  const menu = document.getElementById("integrations");
+  menu.innerHTML = `
+    <summary><span class="chip">blah blah</span></summary>
+    <ul class="panel text-left mt-3" style="padding:4px 20px">${list.map(s => `
+      <li class="py-3 border-b last:border-0" style="border-color:var(--line)">
+        <div class="flex justify-between gap-3">
+          <span class="font-medium">${esc(s.name)}</span>
+          <span class="muted">${s.status}</span>
+        </div>
+        <div class="text-xs muted mt-1">Last successful sync: ${s.last_success ? esc(new Date(s.last_success).toLocaleString()) : "never"}</div>
+        ${s.error || s.todo ? `<div class="text-xs muted">${esc(s.error ?? s.todo)}</div>` : ""}
+      </li>`).join("")}</ul>`;
+  menu.addEventListener("toggle", () => { if (menu.open) menu.scrollIntoView({ block: "end" }); });
+}
+
+// ---------- navigation ----------
+// Addresses: #graphs, #grid, #raw, or #metric/<name> for a breakdown.
+const MODES = { graphs: ["Graphs", graphsView], grid: ["GitHub Grid", gridView], raw: ["Numbers", rawView] };
+let mode = "graphs";
+let shown = "";           // the address currently on screen
+const scrolled = {};      // how far down each main view was, so Back returns you there
+
+async function show() {
+  const hash = location.hash.slice(1);
+  const key = hash.startsWith("metric/") ? hash.slice(7) : null;
+  const detail = Object.hasOwn(METRICS, key ?? "");
+  if (!detail) mode = Object.hasOwn(MODES, hash) ? hash : "graphs";
+  const address = detail ? hash : mode;
+  const moved = address !== shown;
+  if (moved && Object.hasOwn(MODES, shown)) scrolled[shown] = window.scrollY;
+
+  document.getElementById("modes").innerHTML = Object.entries(MODES).map(([k, [label]]) =>
+    `<button type="button" data-mode="${k}" aria-pressed="${!detail && k === mode}">${label}</button>`).join("");
+  document.getElementById("titlerow").hidden = !detail;
+  const title = document.getElementById("title");
+  title.textContent = detail ? METRICS[key].name : "";
+  // The year grid has no period; keep the space so the top bar doesn't shift.
+  $range.style.visibility = !detail && mode === "grid" ? "hidden" : "visible";
+  $range.innerHTML = PERIODS.map(([days, label]) =>
+    `<button type="button" data-days="${days}" aria-pressed="${days === period}">${label}</button>`).join("");
+
+  charts.forEach(c => c.destroy());
+  charts = [];
+  const height = $view.offsetHeight;
+  $view.style.minHeight = moved ? "" : `${height}px`;  // don't jump while reloading the same page
+  $view.innerHTML = "";
+  const box = element($view, "div");
+  const first = shown === "";
+  shown = address;
+
+  try {
+    await (detail ? metricView(box, key) : MODES[mode][1](box));
+  } catch (error) {
+    if (box.isConnected) box.innerHTML = `<p class="panel">Couldn't load this page. Is the server still running? (${esc(error.message)})</p>`;
+  }
+  if (!box.isConnected) return;
+  $view.style.minHeight = "";
+  if (moved && !first) {
+    window.scrollTo(0, detail ? 0 : scrolled[mode] ?? 0);
+    if (detail) title.focus({ preventScroll: true });
+  }
+}
+
+document.getElementById("modes").addEventListener("click", event => {
+  const chosen = event.target.dataset.mode;
+  if (!chosen) return;
+  location.hash = chosen;
+});
+document.getElementById("back").addEventListener("click", () => { location.hash = mode; });
+
+Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+Chart.defaults.color = color("ink-2");
+window.addEventListener("hashchange", show);
+$range.addEventListener("click", event => {
+  const days = event.target.dataset.days;
+  if (!days) return;
+  period = days;
+  show().then(() => $range.querySelector('[aria-pressed="true"]').focus({ preventScroll: true }));
+});
+footer().catch(() => {});
+show();
+</script>
+</body>
+</html>
