@@ -27,7 +27,6 @@
     .metric { font-weight: 600; letter-spacing: -0.02em; }
     .hero .metric { font-size: 56px; line-height: 1.1; }
     h1, h2, h3 { font-weight: 600; letter-spacing: -0.01em; }
-    .section-title { font-size: 20px; }
     .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 18px; min-width: 0; }
     .tile { border-radius: 12px; padding: 12px; min-width: 0; }  /* half of the top card */
     .clickable { cursor: pointer; transition: background-color .15s; }
@@ -96,6 +95,8 @@
     <footer class="mt-12 flex justify-center">
       <details id="integrations" class="w-full max-w-md text-center"></details>
     </footer>
+    <!-- publish.py writes the upload time here for the online copy -->
+    <p class="muted text-center text-xs mt-3" id="updated"></p>
   </div>
 
 <script>
@@ -120,10 +121,9 @@ const METRICS = {
   recovery:       { name: "Recovery",       format: percent, chart: "line", detail: bodyDetail },
   sleep_hours:    { name: "Sleep",          format: hours,   chart: "bar",  detail: bodyDetail },
   steps:          { name: "Steps",          format: number,  chart: "bar",  detail: stepsDetail },
-  screen_minutes: { name: "Screen time",    format: minutes, chart: "bar",  detail: screenDetail },
+  screen_minutes: { name: "Screen time",    format: minutes, chart: "bar",  detail: null },
   tracks:         { name: "Songs played",  format: number,  chart: "bar",  detail: musicDetail },
   commits:        { name: "GitHub commits", format: number,  chart: "bar",  detail: codeDetail },
-  claude_minutes: { name: "Claude Code",    format: minutes, chart: "bar",  detail: codeDetail },
   gaming_minutes: { name: "Steam games",         format: minutes, chart: "bar",  detail: gamingDetail },
 };
 // Columns for the Numbers table: [series, heading, format, metric it opens]
@@ -133,11 +133,10 @@ const COLUMNS = [
   ["hrv", "HRV", decimal, "recovery"], ["strain", "Strain", decimal, "recovery"], ["steps", "Steps", number, "steps"],
   ["screen_minutes", "Screen", minutes, "screen_minutes"], ["social_minutes", "Social", minutes, "screen_minutes"],
   ["tracks", "Tracks", number, "tracks"], ["commits", "Commits", number, "commits"],
-  ["claude_minutes", "Claude time", minutes, "claude_minutes"], ["claude_sessions", "Sessions", number, "claude_minutes"],
   ["gaming_minutes", "Gaming", minutes, "gaming_minutes"],
 ];
 // For these, a day with no rows means zero. For the rest it means "unknown".
-const COUNTS = ["tracks", "commits", "claude_prompts", "claude_sessions", "claude_minutes", "claude_files", "claude_commits"];
+const COUNTS = ["tracks", "commits"];
 
 // ---------- dates ----------
 const addDays = (day, n) => new Date(Date.parse(day + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
@@ -196,7 +195,7 @@ function element(parent, tag, className = "", html = "") {
 const panel = (parent, title, html = "") =>
   element(parent, "section", "panel", `<h2 class="font-medium mb-3">${esc(title)}</h2>${html}`);
 const grid = parent => element(parent, "div", "grid gap-4 md:grid-cols-2");
-const empty = '<p class="muted">Nothing here yet. Check the sources at the bottom of the page.</p>';
+const empty = "";  // cards and panels with no data are simply left blank
 
 // Which colour a number is tinted, if any. The wording is only read out by screen readers.
 const tone = callout => ({ critical: "red", warn: "amber" })[callout?.tone];
@@ -214,7 +213,7 @@ function headline(summary, key) {
   }
   return `
     <p class="flex flex-wrap items-baseline gap-x-2">
-      <span class="metric text-3xl flag-${tone(summary.callouts[key])}">${now ? format(now.value) : "No data"}</span>
+      <span class="metric text-3xl flag-${tone(summary.callouts[key])}">${now ? format(now.value) : `&nbsp;<span class="sr-only">no data</span>`}</span>
       <span class="muted whitespace-nowrap">${about.join(", ")}</span></p>
     <span class="sr-only">${esc(summary.callouts[key]?.text)}</span>`;
 }
@@ -334,12 +333,10 @@ async function graphsView(box) {
   add(pair, "recovery", "h-44", "tile");
   add(pair, "sleep_hours", "h-44", "tile");
 
-  element(box, "h2", "section-title mt-8 mb-3 px-1", "Activity");
-  const three = element(box, "div", "grid gap-3 md:grid-cols-3");
+  const three = element(box, "div", "grid gap-3 md:grid-cols-3 mt-3");
   for (const key of ["steps", "screen_minutes", "tracks"]) add(three, key, "h-28");
   const two = element(box, "div", "grid gap-3 md:grid-cols-2 mt-3");
-  for (const key of ["commits", "claude_minutes"]) add(two, key, "h-36");
-  add(box, "gaming_minutes", "h-20", "panel mt-3");
+  for (const key of ["commits", "gaming_minutes"]) add(two, key, "h-36");
 }
 
 async function gridView(box) {
@@ -365,7 +362,7 @@ async function gridView(box) {
     const cells = points.map((v, i) => {
       const level = v > 0 ? cuts.filter(c => v > c).length : -1;
       const shade = level < 0 ? "var(--empty)" : `color-mix(in srgb, var(--${flagColor}) ${[30, 52, 76, 100][level]}%, var(--empty))`;
-      return `<div style="background:${shade}" title="${nice(days[i])}: ${v === null ? "no data" : metric.format(v)}"></div>`;
+      return `<div style="background:${shade}" title="${nice(days[i])}${v === null ? "" : ": " + metric.format(v)}"></div>`;
     }).join("");
 
     const node = card(list, key, summary, `
@@ -413,7 +410,7 @@ async function rawView(box) {
 // ---------- breakdowns ----------
 // Each gets an empty box to fill. They check the box is still on screen after loading.
 async function bodyDetail(box) {
-  const [data, extra] = await Promise.all([getHistory(), get(`/api/whoop?days=${period}`)]);
+  const data = await getHistory();
   if (!box.isConnected) return;
   const days = dayList(data), cards = grid(box), v = key => values(data.series, key, days);
 
@@ -432,37 +429,15 @@ async function bodyDetail(box) {
   ], { type: "line", format: percent });
   simple(cards, data, "Total sleep", "sleep_hours", { format: hours });
   simple(cards, data, "Respiratory rate (breaths per minute)", "respiratory_rate", { type: "line", format: decimal });
-  workoutList(cards, extra);
-}
-
-function workoutList(parent, extra) {
-  panel(parent, "Recent workouts", table(["Day", "Sport", "Time", "Strain", "Calories"], extra.workouts.map(w =>
-    [nice(w.day), w.sport, minutes(w.minutes), w.strain ?? "", w.calories ?? ""])));
 }
 
 async function stepsDetail(box) {
-  const [data, extra] = await Promise.all([getHistory(), get(`/api/whoop?days=${period}`)]);
+  const data = await getHistory();
   if (!box.isConnected) return;
   const cards = grid(box);
   simple(cards, data, "Steps (wake to wake)", "steps");
   simple(cards, data, "Strain", "strain", { format: decimal });
   simple(cards, data, "Calories burned", "calories");
-  workoutList(cards, extra);
-}
-
-async function screenDetail(box) {
-  const [data, screen] = await Promise.all([getHistory(), get(`/api/screen-time?days=${period}`)]);
-  if (!box.isConnected) return;
-  const days = dayList(data), cards = grid(box);
-  const total = values(data.series, "screen_minutes", days), social = values(data.series, "social_minutes", days);
-
-  chartPanel(cards, "Daily screen time", days, [
-    { label: "Social media", color: "c1", data: social },
-    { label: "Everything else", color: "c4", data: total.map((t, i) => t === null ? null : Math.max(0, t - (social[i] ?? 0))) },
-  ], { stacked: true, format: minutes });
-  ranking(cards, "Most-used apps", screen.top_apps, minutes);
-  chartPanel(cards, "Top three apps over time", days, Object.entries(screen.over_time).map(([app, byDay], i) =>
-    ({ label: app, color: ["c1", "c3", "ink-2"][i], data: days.map(d => byDay[d] ?? null) })), { type: "line", format: minutes });
 }
 
 async function gamingDetail(box) {
@@ -481,37 +456,28 @@ async function musicDetail(box) {
   ranking(cards, "Top artists", music.top_artists, number);
   ranking(cards, "Top tracks", music.top_tracks, number);
   ranking(cards, "Top albums", music.top_albums, number);
-  panel(cards, `Recently played (${number(music.total_all_time)} tracks in total)`, table(["When", "Track", "Artist"],
-    music.recent.map(t => [new Date(t.started_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }), t.title, t.artist])));
 }
 
 async function codeDetail(box) {
-  const query = `?days=${period}`;
-  const [data, gh, claude] = await Promise.all([getHistory(), get(`/api/github${query}`), get(`/api/claude-code${query}`)]);
+  const [data, gh] = await Promise.all([getHistory(), get(`/api/github?days=${period}`)]);
   if (!box.isConnected) return;
   const cards = grid(box);
 
   simple(cards, data, "Commits per day", "commits");
   ranking(cards, `Commits by repository (${number(gh.total_all_time)} in total)`, gh.repos, number);
-  simple(cards, data, "Claude Code time (estimate)", "claude_minutes", { format: minutes });
-  simple(cards, data, `Claude Code sessions per day (${number(claude.total_sessions)} in period)`, "claude_sessions");
-  simple(cards, data, "Files edited by Claude Code", "claude_files");
-  simple(cards, data, "git commit commands run by Claude Code", "claude_commits");
-  panel(cards, "Claude Code projects", table(["Project", "Sessions", "Prompts"],
-    claude.projects.map(p => [p.name, number(p.sessions), number(p.prompts ?? 0)])));
-  panel(cards, "Recent commits", table(["Day", "Message", "Repository"], gh.recent.map(c => [nice(c.day), c.title, c.repo])));
 }
 
 async function metricView(box, key) {
   const summary = await get("/api/summary");
   if (!box.isConnected) return;
+  if (!METRICS[key].detail) return;  // Screen time's page is deliberately empty
   flags = summary.callouts;
   element(box, "div", "mb-4", headline(summary, key));
   await METRICS[key].detail(element(box, "div"));
 }
 
 // ---------- footer: status of the data sources ----------
-// status is "Works", "Update" or "Not connected" (worked out in app.py).
+// status is "Connected", "Update" or "Not connected" (worked out in app.py).
 async function footer() {
   const list = await get("/api/integrations");
   const menu = document.getElementById("integrations");
@@ -551,7 +517,7 @@ async function show() {
   const title = document.getElementById("title");
   title.textContent = detail ? METRICS[key].name : "";
   // The year grid has no period; keep the space so the top bar doesn't shift.
-  $range.style.visibility = !detail && mode === "grid" ? "hidden" : "visible";
+  $range.style.visibility = (detail ? !METRICS[key].detail : mode === "grid") ? "hidden" : "visible";
   $range.innerHTML = PERIODS.map(([days, label]) =>
     `<button type="button" data-days="${days}" aria-pressed="${days === period}">${label}</button>`).join("");
 

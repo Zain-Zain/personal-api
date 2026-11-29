@@ -18,14 +18,13 @@ import httpx
 from dotenv import load_dotenv
 
 import db
-from sources import claude_code, github, lastfm, screen_time, steam, whoop
+from sources import github, lastfm, screen_time, steam, whoop
 
 SOURCES = {
     "whoop": whoop,
     "lastfm": lastfm,
     "screen_time": screen_time,
     "github": github,
-    "claude_code": claude_code,
     "steam": steam,
 }
 

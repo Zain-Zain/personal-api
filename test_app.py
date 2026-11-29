@@ -1,6 +1,5 @@
 """Quick checks. Run with: python test_app.py"""
 
-import json
 import os
 import tempfile
 
@@ -16,10 +15,11 @@ from fastapi.testclient import TestClient
 import callouts
 import db
 import mock
+import publish
 import stats
 import sync
 from app import app, source_status
-from sources import claude_code, github, lastfm, screen_time, whoop
+from sources import github, lastfm, screen_time, whoop
 
 client = TestClient(app, base_url="http://127.0.0.1")
 
@@ -53,33 +53,6 @@ def test_commits_counted_once():
         db.save(conn, "github", events=github.convert("me/repo", [commit, merge]))
         db.save(conn, "github", events=github.convert("me/fork", [commit]))
         assert stats.daily(conn, "2026-02-01")["commits"] == {"2026-02-01": 1}
-
-
-def test_claude_code():
-    def line(uuid, time, content=(), kind="assistant"):
-        return json.dumps({"type": kind, "uuid": uuid, "timestamp": f"2026-03-01T12:{time}:00Z",
-                           "sessionId": "s1", "cwd": "/x/proj/.claude/worktrees/w", "message": {"content": list(content)}})
-
-    def tool(id, name, **tool_input):
-        return {"type": "tool_use", "id": id, "name": name, "input": tool_input}
-
-    lines = [
-        line("a", "00", [tool("1", "Edit", file_path="/x/a.py"),
-                         tool("2", "Bash", command="git add . && git commit -m hi")]),
-        line("b", "03", [tool("3", "Bash", command="git commit -m refused"), tool("4", "Bash", command="echo git commit")]),
-        line("c", "04", [{"type": "tool_result", "tool_use_id": "3", "is_error": True}], kind="user"),
-        line("d", "40", [{"type": "text", "text": "thanks"}], kind="user"),  # 36 minutes later: not counted as time spent
-        "half a line {",
-    ]
-    events = claude_code.convert(lines)
-    assert events[0]["title"] == "proj"
-    with db.connect() as conn:
-        db.save(conn, "claude_code", events=events)
-        db.save(conn, "claude_code", events=events)  # a copied history isn't counted twice
-        series = stats.daily(conn, "2026-03-01")
-    day = lambda name: series[name]["2026-03-01"]
-    assert (day("claude_prompts"), day("claude_sessions"), day("claude_minutes")) == (1, 1, 4)
-    assert (day("claude_files"), day("claude_commits")) == (1, 1)
 
 
 def test_whoop_days():
@@ -154,7 +127,7 @@ def test_callouts():
 def test_source_status():
     now = datetime.now(timezone.utc)
     assert source_status(False, None, False) == "Not connected"
-    assert source_status(True, now.isoformat(), False) == "Works"
+    assert source_status(True, now.isoformat(), False) == "Connected"
     assert source_status(True, (now - timedelta(days=3)).isoformat(), False) == "Update"
     assert source_status(True, now.isoformat(), True) == "Update"
     assert source_status(True, None, False) == "Update"
@@ -178,14 +151,30 @@ def test_api():
     assert client.get("/api/history?days=0").status_code == 422
 
 
+def test_visitors_cannot_send_data():
+    body = {"source": "x", "metrics": [metric("2026-06-01", "a", 1)]}
+    good = {"Authorization": "Bearer test-token"}
+    public = TestClient(app, base_url="https://api.zainsajid.dev")
+    assert public.post("/api/data", json=body, headers=good).status_code == 403
+    assert client.post("/api/data", json=body, headers={**good, "cf-connecting-ip": "203.0.113.5"}).status_code == 403
+
+
+def test_published_snapshot():
+    site = db.data_dir() / "site"
+    publish.build(site)
+    for request in publish.requests_the_page_makes():
+        assert (site / "api" / (request.replace("?days=", "-") + ".json")).exists(), request
+    assert "Updated " in (site / "index.html").read_text()
+
+
 def test_every_endpoint_with_mock_data():
     mock.generate()  # switches to mock.db
-    for path in ["/", "/api/summary", "/api/history", "/api/whoop", "/api/screen-time", "/api/music",
-                 "/api/github", "/api/claude-code", "/api/steam", "/api/integrations"]:
+    for path in ["/", "/api/summary", "/api/history", "/api/music",
+                 "/api/github", "/api/steam", "/api/integrations"]:
         assert client.get(path).status_code == 200, path
     series = client.get("/api/history").json()["series"]
     assert len(series["steps"]) == 30 and series["gaming_minutes"]
-    assert {s["status"] for s in client.get("/api/integrations").json()} <= {"Works", "Update", "Not connected"}
+    assert {s["status"] for s in client.get("/api/integrations").json()} <= {"Connected", "Update", "Not connected"}
     assert client.post("/api/data", headers={"Authorization": "Bearer test-token"}, json={
         "source": "x", "metrics": [metric("2026-06-01", "a", 1)]}).status_code == 409
     os.environ.pop("TELEMETRY_DEMO")

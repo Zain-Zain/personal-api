@@ -12,7 +12,7 @@ from pathlib import Path
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -26,10 +26,18 @@ import sync
 ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
 
+LOCAL_HOSTS = ["127.0.0.1", "localhost"]
+PUBLIC_HOST = "api.zainsajid.dev"  # the online copy; publish.py asks for pages under this name
+
 app = FastAPI(title="Telemetry")
-# Only answer requests addressed to this computer. Without this, a website could
-# trick your browser into reading your data (DNS rebinding).
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+# Only answer requests addressed to this computer or the public address. Without this,
+# any website could trick your browser into reading your data (DNS rebinding).
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS + [PUBLIC_HOST])
+
+
+def is_local(request):
+    """True only for you on this computer. Visitors, and publish.py on their behalf, see less."""
+    return request.url.hostname in LOCAL_HOSTS and "cf-connecting-ip" not in request.headers
 
 Days = Query(30, ge=1, le=3660)
 
@@ -64,16 +72,6 @@ def detail(query, days):
         return query(conn, first_day(days))
 
 
-@app.get("/api/whoop")
-def whoop(days: int = Days):
-    return detail(stats.workouts, days)
-
-
-@app.get("/api/screen-time")
-def screen_time(days: int = Days):
-    return detail(stats.screen_time, days)
-
-
 @app.get("/api/music")
 def music(days: int = Days):
     return detail(stats.music, days)
@@ -82,11 +80,6 @@ def music(days: int = Days):
 @app.get("/api/github")
 def github(days: int = Days):
     return detail(stats.github, days)
-
-
-@app.get("/api/claude-code")
-def claude_code(days: int = Days):
-    return detail(stats.claude_code, days)
 
 
 @app.get("/api/steam")
@@ -99,12 +92,12 @@ STALE_AFTER = timedelta(days=2)
 
 
 def source_status(set_up, last_success, failed):
-    """The word shown for each source: Works, Update or Not connected."""
+    """The word shown for each source: Connected, Update or Not connected."""
     if not set_up and not last_success:
         return "Not connected"
     if failed or not last_success or datetime.now(timezone.utc) - datetime.fromisoformat(last_success) > STALE_AFTER:
         return "Update"
-    return "Works"
+    return "Connected"
 
 
 @app.get("/api/integrations")
@@ -140,8 +133,10 @@ class Submission(BaseModel):
 
 
 @app.post("/api/data")
-def submit(submission: Submission, authorization: str = Header("")):
+def submit(request: Request, submission: Submission, authorization: str = Header("")):
     """Send in numbers yourself, e.g. from a script. Needs DATA_TOKEN."""
+    if not is_local(request):
+        raise HTTPException(403, "Data can only be sent from this computer")
     token = os.getenv("DATA_TOKEN")
     if not token:
         raise HTTPException(503, "Set DATA_TOKEN in .env to turn this on")

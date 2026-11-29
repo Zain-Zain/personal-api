@@ -27,7 +27,7 @@ def generate():
     (db.data_dir() / "mock.db").unlink(missing_ok=True)
     os.environ["TELEMETRY_DEMO"] = "1"
 
-    data = {source: ([], []) for source in ("whoop", "screen_time", "lastfm", "github", "claude_code", "steam")}
+    data = {source: ([], []) for source in ("whoop", "screen_time", "lastfm", "github", "steam")}
     game_totals = {game: random.randint(300, 3000) for game in GAMES}
     today = date.today()
 
@@ -81,16 +81,6 @@ def generate():
                 "title": random.choice(MESSAGES), "data": {"repo": random.choice(REPOS)},
             })
 
-        for session in range(random.choice([0, 1, 1, 2, 3])):
-            project = random.choice(REPOS).split("/")[1]
-            for number in range(random.randint(10, 60)):
-                data["claude_code"][1].append({
-                    "external_id": f"mock-{iso}-{session}-{number}",
-                    "started_at": moment(day, 10 + session * 3 + number * 0.025), "kind": "message", "title": project,
-                    "data": {"session": f"mock-{iso}-{session}", "prompt": number % 8 == 0,
-                             "files": [f"file{random.randint(1, 8)}.py"] if random.random() < 0.15 else [],
-                             "commits": 1 if random.random() < 0.02 else 0},
-                })
 
     with db.connect() as conn:
         for source, (metrics, events) in data.items():
