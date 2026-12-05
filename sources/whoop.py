@@ -39,7 +39,7 @@ def token_request(fields):
     response.raise_for_status()
     tokens = response.json()
 
-    # whoop rotates the refresh token every time so save it straight away.
+    # whoop rotates the refresh token every time so save it straight away
     # temp file + replace so a crash can't leave half a file
     temp = token_file().with_suffix(".tmp")
     with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
@@ -91,7 +91,7 @@ def get_all(client, path, since):
 
 
 def cycle_day(cycle):
-    # a cycle starts when you fall asleep, usually the night before.
+    # a cycle starts when you fall asleep, usually the night before
     # +12h puts it on the day you were actually awake
     start = datetime.fromisoformat(cycle["start"]) + timedelta(hours=12)
     return db.local_day(start.isoformat(), cycle.get("timezone_offset"))

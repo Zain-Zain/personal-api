@@ -89,7 +89,7 @@ def check_day(day):
 
 
 def save(conn, source, metrics=(), events=()):
-    # None values are skipped so a gap in a later sync doesn't wipe an existing number
+    # none values are skipped so a gap in a later sync doesn't wipe an existing number
     saved = 0
     for metric in metrics:
         if metric["value"] is None:
