@@ -1,9 +1,9 @@
-"""Save what a visitor would see into site/, then upload it to Cloudflare.
+"""builds the public version into site/ and uploads it to cloudflare
 
-    python publish.py           build site/ and upload it
-    python publish.py --build   build only, to check it first
+    python publish.py           build + upload
+    python publish.py --build   just build
 
-Run it after sync.py. The database, keys and tokens never leave this computer.
+run after sync.py. db and tokens never get uploaded
 """
 
 import os
@@ -14,36 +14,35 @@ import warnings
 from datetime import datetime
 from pathlib import Path
 
-warnings.filterwarnings("ignore", message="Using `httpx`")  # noise from the import below
+warnings.filterwarnings("ignore", message="Using `httpx`")  # noise from the next import
 
-from fastapi.testclient import TestClient  # asks the app for pages without starting a server
+from fastapi.testclient import TestClient  # get pages without running a server
 
 from app import PUBLIC_HOST, app
 
 ROOT = Path(__file__).parent
-PERIODS = [7, 30, 90, 365, 3650]  # the same as the buttons in index.html
+PERIODS = [7, 30, 90, 365, 3650]  # same as the buttons in index.html
 
 
 def requests_the_page_makes():
     yield "summary"
     yield "integrations"
-    yield "history?days=371"  # the year grid
+    yield "history?days=371"  # year grid
     for name in ["history", "steam", "music", "github"]:
         for days in PERIODS:
             yield f"{name}?days={days}"
 
 
 def build(site):
-    """Write the page and every API answer into the `site` folder."""
-    # Asking as the public address means the app hides whatever visitors mustn't see.
+    # ask as the public host so private stuff gets hidden
     visitor = TestClient(app, base_url=f"https://{PUBLIC_HOST}")
     shutil.rmtree(site, ignore_errors=True)
     (site / "api").mkdir(parents=True)
 
     for request in requests_the_page_makes():
         answer = visitor.get(f"/api/{request}")
-        answer.raise_for_status()  # never upload a half-built site
-        # history?days=30 is saved as history-30.json (cloudflare/worker.js undoes this)
+        answer.raise_for_status()  # don't upload a half built site
+        # history?days=30 -> history-30.json (worker.js maps it back)
         name = request.replace("?days=", "-")
         (site / "api" / f"{name}.json").write_bytes(answer.content)
 

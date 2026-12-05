@@ -1,4 +1,4 @@
-"""Screen Time, imported by hand. Apple has no API that lets us download it.
+"""screen time, imported by hand from a csv (apple has no api).
 
 Put rows in data/screen_time.csv:
 
@@ -14,7 +14,7 @@ import csv
 import db
 
 NAME = "iPhone Screen Time"
-REPLACES_DAYS = True  # the file wins: re-importing a day replaces everything on it
+REPLACES_DAYS = True  # reimporting a day replaces it
 
 
 def csv_file():

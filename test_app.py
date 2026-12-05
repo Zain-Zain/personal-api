@@ -1,9 +1,9 @@
-"""Quick checks. Run with: python test_app.py"""
+"""run with: python test_app.py"""
 
 import os
 import tempfile
 
-os.environ["TELEMETRY_DATA"] = tempfile.mkdtemp()  # never touch real data
+os.environ["TELEMETRY_DATA"] = tempfile.mkdtemp()  # don't touch real data
 os.environ["DATA_TOKEN"] = "test-token"
 os.environ.pop("TELEMETRY_DEMO", None)
 
@@ -31,12 +31,12 @@ def metric(day, name, value, label=""):
 def test_history_is_safe():
     with db.connect() as conn:
         db.save(conn, "whoop", [metric("2026-01-01", "steps", 100)])
-        db.save(conn, "whoop", [metric("2026-01-01", "steps", None)])  # a gap doesn't wipe it
+        db.save(conn, "whoop", [metric("2026-01-01", "steps", None)])  # gap doesn't wipe it
         assert stats.daily(conn, "2026-01-01")["steps"] == {"2026-01-01": 100}
-        db.save(conn, "whoop", [metric("2026-01-01", "steps", 150)])  # a newer number updates it
+        db.save(conn, "whoop", [metric("2026-01-01", "steps", 150)])  # newer number updates it
         assert stats.daily(conn, "2026-01-01")["steps"] == {"2026-01-01": 150}
 
-    try:  # one bad row means nothing from the batch is saved
+    try:  # one bad row = nothing saved
         with db.connect() as conn:
             db.save(conn, "whoop", [metric("2026-01-02", "steps", 5), metric("yesterday", "steps", 5)])
         raise AssertionError("bad date accepted")
@@ -56,7 +56,7 @@ def test_commits_counted_once():
 
 
 def test_whoop_days():
-    # Fell asleep 11pm on the 1st, woke on the 2nd: all of it belongs to the 2nd.
+    # asleep 11pm on the 1st, woke on the 2nd -> counts for the 2nd
     cycle = {"id": 1, "start": "2026-04-01T23:00:00Z", "timezone_offset": "+00:00", "step_count": 900, "score": None}
     sleep = {"id": "s", "end": "2026-04-02T07:00:00Z", "timezone_offset": "+00:00", "nap": False, "score": {
         "stage_summary": {"total_slow_wave_sleep_time_milli": 3600000, "total_rem_sleep_time_milli": 3600000,
@@ -104,7 +104,7 @@ def test_steam_difference_and_screen_total():
         series = stats.daily(conn, "2026-05-01")
     assert series["screen_minutes"]["2026-05-01"] == 200 and series["social_minutes"]["2026-05-01"] == 40
 
-    # Fixing a typo in the file replaces that day instead of leaving the old row behind.
+    # fixing a typo replaces the day instead of leaving the old row
     screen_time.csv_file().write_text("day,app,minutes\n2026-05-01,Maps,10\n")
     sync.run("screen_time")
     with db.connect() as conn:

@@ -1,8 +1,4 @@
-"""Steam: lifetime minutes per game.
-
-Steam has no daily history, so we save the totals once a day and work out
-daily play by subtracting yesterday's total (see stats.py).
-"""
+"""steam lifetime minutes per game. no daily history so stats.py diffs each day's total"""
 
 import os
 from datetime import date

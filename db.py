@@ -1,4 +1,4 @@
-"""SQLite storage. Everything every source collects ends up in these three tables."""
+"""sqlite storage, everything ends up in these 3 tables"""
 
 import json
 import math
@@ -47,10 +47,9 @@ CREATE TABLE IF NOT EXISTS sync_runs (
 
 
 def data_dir():
-    """Folder for everything private: databases, tokens, imports."""
     path = Path(os.getenv("TELEMETRY_DATA") or Path(__file__).parent / "data")
     path.mkdir(exist_ok=True)
-    os.chmod(path, 0o700)  # only your user account can open it
+    os.chmod(path, 0o700)  # owner only
     return path
 
 
@@ -60,14 +59,14 @@ def is_demo():
 
 @contextmanager
 def connect():
-    # Mock data lives in its own file so it can never mix with real data.
+    # mock data gets its own file so it never mixes with real data
     name = "mock.db" if is_demo() else "telemetry.db"
     conn = sqlite3.connect(data_dir() / name)
     conn.row_factory = sqlite3.Row
     try:
         conn.executescript(SCHEMA)
         yield conn
-        conn.commit()  # skipped if something raised, so a bad batch saves nothing
+        conn.commit()  # not reached if anything raised, so a bad batch saves nothing
     finally:
         conn.close()
 
@@ -77,7 +76,7 @@ def now_utc():
 
 
 def local_day(timestamp, offset=None):
-    """Which date a timestamp falls on. offset is like '-05:00'; default is this computer's."""
+    # offset like '-05:00', defaults to this machine's
     moment = datetime.fromisoformat(timestamp)
     zone = datetime.strptime(offset, "%z").tzinfo if offset else None
     return moment.astimezone(zone).date().isoformat()
@@ -90,11 +89,7 @@ def check_day(day):
 
 
 def save(conn, source, metrics=(), events=()):
-    """Validate, standardise and store. Re-saving the same thing updates it in place.
-
-    A metric with value None is skipped, so a gap in a later sync never wipes
-    a number we already have.
-    """
+    # None values are skipped so a gap in a later sync doesn't wipe an existing number
     saved = 0
     for metric in metrics:
         if metric["value"] is None:

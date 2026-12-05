@@ -1,4 +1,4 @@
-"""30 days of made-up data, written only to data/mock.db."""
+"""30 days of fake data, only goes in data/mock.db"""
 
 import os
 import random
@@ -18,12 +18,11 @@ SPORTS = ["running", "weightlifting", "walking", "football"]
 
 
 def moment(day, hour):
-    """A local time on that day, as an ISO string with timezone."""
     return (datetime.combine(day, time()) + timedelta(hours=hour)).astimezone().isoformat()
 
 
 def generate():
-    random.seed(7)  # same fake data every time
+    random.seed(7)  # same data every time
     (db.data_dir() / "mock.db").unlink(missing_ok=True)
     os.environ["TELEMETRY_DEMO"] = "1"
 
@@ -31,7 +30,7 @@ def generate():
     game_totals = {game: random.randint(300, 3000) for game in GAMES}
     today = date.today()
 
-    # One extra earlier day so the first Steam difference exists.
+    # extra day before so the first steam diff works
     for offset in range(DAYS, -1, -1):
         day = today - timedelta(days=offset)
         iso = day.isoformat()

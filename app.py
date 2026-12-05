@@ -1,7 +1,7 @@
-"""The web server: serves the dashboard and the REST API.
+"""web server for the dashboard + api
 
-    python app.py          your real data
-    python app.py --demo   30 days of made-up data
+    python app.py          real data
+    python app.py --demo   fake data
 """
 
 import argparse
@@ -27,16 +27,15 @@ ROOT = Path(__file__).parent
 load_dotenv(ROOT / ".env")
 
 LOCAL_HOSTS = ["127.0.0.1", "localhost"]
-PUBLIC_HOST = "api.zainsajid.dev"  # the online copy; publish.py asks for pages under this name
+PUBLIC_HOST = "api.zainsajid.dev"  # publish.py builds pages as this host
 
 app = FastAPI(title="Telemetry")
-# Only answer requests addressed to this computer or the public address. Without this,
-# any website could trick your browser into reading your data (DNS rebinding).
+# only accept localhost or the public host, stops dns rebinding
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=LOCAL_HOSTS + [PUBLIC_HOST])
 
 
 def is_local(request):
-    """True only for you on this computer. Visitors, and publish.py on their behalf, see less."""
+    # true only when it's me locally. visitors (and publish.py) see less
     return request.url.hostname in LOCAL_HOSTS and "cf-connecting-ip" not in request.headers
 
 Days = Query(30, ge=1, le=3660)
@@ -53,9 +52,8 @@ def home():
 
 @app.get("/api/summary")
 def summary():
-    """The last month of each series, plus which numbers need a look."""
     with db.connect() as conn:
-        series = stats.daily(conn, first_day(31))  # today plus 30 days to average
+        series = stats.daily(conn, first_day(31))  # today + 30 days for the average
     return {"demo": db.is_demo(), "today": date.today().isoformat(), "series": series,
             "callouts": callouts.for_numbers(series)}
 
@@ -87,12 +85,11 @@ def steam(days: int = Days):
     return detail(stats.steam, days)
 
 
-# A source that hasn't synced for this long needs running again.
+# synced longer ago than this = needs running again
 STALE_AFTER = timedelta(days=2)
 
 
 def source_status(set_up, last_success, failed):
-    """The word shown for each source: Connected, Update or Not connected."""
     if not set_up and not last_success:
         return "Not connected"
     if failed or not last_success or datetime.now(timezone.utc) - datetime.fromisoformat(last_success) > STALE_AFTER:
@@ -134,7 +131,7 @@ class Submission(BaseModel):
 
 @app.post("/api/data")
 def submit(request: Request, submission: Submission, authorization: str = Header("")):
-    """Send in numbers yourself, e.g. from a script. Needs DATA_TOKEN."""
+    # push numbers in from a script, needs DATA_TOKEN
     if not is_local(request):
         raise HTTPException(403, "Data can only be sent from this computer")
     token = os.getenv("DATA_TOKEN")
@@ -159,7 +156,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     if options.demo:
         os.environ["TELEMETRY_DEMO"] = "1"
-        mock.generate()  # rebuilt each time so the dates end today
+        mock.generate()  # regenerate so the dates end today
     else:
         os.environ.pop("TELEMETRY_DEMO", None)
-    uvicorn.run(app, host="127.0.0.1", port=options.port)  # this computer only
+    uvicorn.run(app, host="127.0.0.1", port=options.port)  # local only

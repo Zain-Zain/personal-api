@@ -1,11 +1,7 @@
-"""GitHub: your commits in every repository you own or collaborate on.
+"""github commits across all my repos (default branch only, no merges).
 
-Each commit is stored under its SHA, so one that shows up in a fork as well as
-the original is only counted once. Merge commits are skipped. Only each
-repository's default branch is read.
-
-The whole history is fetched every time: GitHub can only filter by when a commit was
-made, so asking for "new" ones would miss commits pushed late.
+keyed by sha so a commit in a fork isn't counted twice. fetches the whole history
+every time because github filters by commit date, so late pushes would get missed
 """
 
 import os
@@ -22,16 +18,15 @@ def missing():
 
 
 def pages(client, url, params, skip=()):
-    """Yield items from every page of a GitHub list."""
     while url:
         response = client.get(url, params=params)
         limited = response.headers.get("x-ratelimit-remaining") == "0" or "retry-after" in response.headers
-        if response.status_code in skip and not limited:  # a repository we can't read
+        if response.status_code in skip and not limited:  # repo we can't read
             return
         response.raise_for_status()
         yield from response.json()
         url = response.links.get("next", {}).get("url")
-        params = None  # the "next" link already includes them
+        params = None  # already in the next link
 
 
 def convert(repo_name, commits):
@@ -53,6 +48,6 @@ def fetch(since):
                       {"affiliation": "owner,collaborator,organization_member", "per_page": 100})
         for repo in list(repos):
             name = repo["full_name"]
-            # 409 = empty, 403/404/451 = blocked. One of those shouldn't stop the rest.
+            # 409 = empty repo, 403/404/451 = blocked. skip it and carry on
             events += convert(name, pages(client, f"{API}/repos/{name}/commits", params, skip=(403, 404, 409, 451)))
     return [], events

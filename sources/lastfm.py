@@ -1,8 +1,4 @@
-"""Last.fm: every song you've played (each play is called a "scrobble").
-
-We only download the raw history. Top artists, tracks and albums are counted
-from it with SQL, so any time period works.
-"""
+"""last.fm scrobbles. just the raw history, top artists/tracks are done in sql"""
 
 import os
 import time
@@ -22,7 +18,7 @@ def missing():
 def convert(tracks):
     events = []
     for track in tracks:
-        if "date" not in track:  # the song playing right now has no timestamp yet
+        if "date" not in track:  # now playing track has no timestamp
             continue
         timestamp = int(track["date"]["uts"])
         artist = track["artist"]["#text"]
@@ -43,8 +39,7 @@ def fetch(since):
         params["from"] = int(since.timestamp())
 
     events = []
-    # shortcut: a failure part-way through a huge first download saves nothing;
-    # save page by page if that ever happens.
+    # TODO: if the first big download fails halfway nothing is saved, could save per page
     with httpx.Client(timeout=30) as client:
         while True:
             response = client.get(API, params=params)
@@ -54,8 +49,8 @@ def fetch(since):
                 raise RuntimeError(f"Last.fm: {body.get('message')}")
             page = body["recenttracks"]
             tracks = page.get("track", [])
-            events += convert([tracks] if isinstance(tracks, dict) else tracks)  # one track isn't a list
+            events += convert([tracks] if isinstance(tracks, dict) else tracks)  # single track comes back as a dict not a list
             if params["page"] >= int(page["@attr"]["totalPages"]):
                 return [], events
             params["page"] += 1
-            time.sleep(0.25)  # be polite to the API
+            time.sleep(0.25)  # rate limit

@@ -1,10 +1,9 @@
-"""The SQL that turns stored rows into what the dashboard shows."""
+"""queries for the dashboard"""
 
 SOCIAL_APPS = ("instagram", "tiktok", "snapchat", "x", "twitter", "facebook", "reddit",
                "whatsapp", "discord", "youtube", "threads", "bereal")
 
-# Steam only gives lifetime totals, so a day's play is today's total minus the previous one.
-# A day with no sync gets added to the next day that has one.
+# steam only has lifetime totals so daily = today - previous. missed days roll into the next sync
 STEAM_PLAYED = """
     SELECT day, label, value - LAG(value) OVER (PARTITION BY label ORDER BY day) AS minutes
     FROM metrics WHERE source = 'steam' AND name = 'total_minutes'
@@ -12,19 +11,17 @@ STEAM_PLAYED = """
 
 
 def pairs(conn, sql, params):
-    """Run a query returning (day, value) rows and give back {day: value}."""
     return {row[0]: row[1] for row in conn.execute(sql, params) if row[1] is not None}
 
 
 def daily(conn, start):
-    """Every daily series from `start` onwards: {name: {day: value}}."""
     series = {}
 
     for row in conn.execute(
             "SELECT day, name, value FROM metrics WHERE source = 'whoop' AND day >= ? ORDER BY day", (start,)):
         series.setdefault(row["name"], {})[row["day"]] = row["value"]
 
-    # Use the "Total" row if there is one, otherwise add up the apps.
+    # use the Total row if there is one, otherwise sum the apps
     series["screen_minutes"] = pairs(conn, """
         SELECT day, COALESCE(SUM(CASE WHEN lower(label) = 'total' THEN value END), SUM(value))
         FROM metrics WHERE source = 'screen_time' AND name = 'app_minutes' AND day >= ?

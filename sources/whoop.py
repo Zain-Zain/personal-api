@@ -1,4 +1,4 @@
-"""WHOOP v2 API: sleep, recovery, strain, steps and workouts."""
+"""whoop v2: sleep, recovery, strain, steps, workouts"""
 
 import json
 import os
@@ -27,7 +27,6 @@ def redirect_uri():
 
 
 def missing():
-    """What still needs doing before this can sync, or None if ready."""
     if not (os.getenv("WHOOP_CLIENT_ID") and os.getenv("WHOOP_CLIENT_SECRET")):
         return "Add WHOOP_CLIENT_ID and WHOOP_CLIENT_SECRET to .env"
     if not token_file().exists():
@@ -40,8 +39,8 @@ def token_request(fields):
     response.raise_for_status()
     tokens = response.json()
 
-    # WHOOP replaces the refresh token every time, so save the new one straight away.
-    # Write to a temp file (owner-only) then swap it in, so a crash can't leave half a file.
+    # whoop rotates the refresh token every time so save it straight away.
+    # temp file + replace so a crash can't leave half a file
     temp = token_file().with_suffix(".tmp")
     with os.fdopen(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as file:
         json.dump(tokens, file)
@@ -50,7 +49,7 @@ def token_request(fields):
 
 
 def login():
-    """One-off OAuth login. You approve in the browser, then paste the address back here."""
+    # one off oauth login, approve in the browser then paste the url back
     if not (os.getenv("WHOOP_CLIENT_ID") and os.getenv("WHOOP_CLIENT_SECRET")):
         print(missing())
         return
@@ -70,7 +69,6 @@ def login():
 
 
 def get_all(client, path, since):
-    """Fetch every page of one collection."""
     params = {"limit": 25}
     if since:
         params["start"] = since.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -78,7 +76,7 @@ def get_all(client, path, since):
     limited = 0
     while True:
         response = client.get(API + path, params=params)
-        if response.status_code == 429:  # rate limited: wait and try the same page
+        if response.status_code == 429:  # rate limited, wait and retry
             limited += 1
             if limited > 3:
                 raise RuntimeError("WHOOP rate limit. Try again later.")
@@ -93,8 +91,8 @@ def get_all(client, path, since):
 
 
 def cycle_day(cycle):
-    # A WHOOP cycle starts when you fall asleep, often the evening before the day it
-    # describes. Adding 12 hours puts it on the day you were actually awake.
+    # a cycle starts when you fall asleep, usually the night before.
+    # +12h puts it on the day you were actually awake
     start = datetime.fromisoformat(cycle["start"]) + timedelta(hours=12)
     return db.local_day(start.isoformat(), cycle.get("timezone_offset"))
 
@@ -108,11 +106,9 @@ def calories(kilojoules):
 
 
 def convert(cycles, recoveries, sleeps, workouts):
-    """Turn WHOOP's JSON into our metrics and events."""
     totals, events = {}, []
 
-    # Two sleeps or cycles can land on one day. combine says how to merge them;
-    # without it the later one wins.
+    # two sleeps/cycles can be on the same day. combine says how to merge, otherwise last one wins
     def add(day, name, value, combine=None):
         if value is None:
             return
@@ -123,7 +119,7 @@ def convert(cycles, recoveries, sleeps, workouts):
     cycle_days = {}
     for cycle in cycles:
         day = cycle_days[cycle["id"]] = cycle_day(cycle)
-        score = cycle.get("score") or {}  # missing while WHOOP is still scoring
+        score = cycle.get("score") or {}  # not there yet while whoop is still scoring
         add(day, "steps", cycle.get("step_count"), lambda a, b: a + b)
         add(day, "strain", score.get("strain"), max)
         add(day, "calories", calories(score.get("kilojoule")), lambda a, b: a + b)
@@ -133,7 +129,7 @@ def convert(cycles, recoveries, sleeps, workouts):
         stages = (sleep.get("score") or {}).get("stage_summary") or {}
         return sum(stages.get(f"total_{kind}_sleep_time_milli", 0) for kind in ("slow_wave", "rem", "light"))
 
-    # Shortest first, so the main sleep's percentages are the ones kept.
+    # shortest first so the main sleep's numbers are the ones kept
     for sleep in sorted(sleeps, key=asleep):
         day = sleep_days[sleep["id"]] = db.local_day(sleep["end"], sleep.get("timezone_offset"))  # wake-up day
         score = sleep.get("score")

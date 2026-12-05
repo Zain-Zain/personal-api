@@ -1,4 +1,4 @@
-// Serves the snapshot made by publish.py. Read-only: nothing can be sent in.
+// serves the static snapshot from publish.py, read only
 export default {
   async fetch(request, env) {
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -6,7 +6,7 @@ export default {
     }
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
-      // /api/history?days=30 is stored as /api/history-30.json
+      // history?days=30 -> history-30.json
       const days = url.searchParams.get("days");
       url.pathname += (days ? `-${encodeURIComponent(days)}` : "") + ".json";
       url.search = "";
